@@ -1,4 +1,9 @@
-version: '3.8'
+# Production-style stack. Run from this directory:
+#   cp .env.example .env     # then fill in the secrets
+#   docker compose up -d --build
+#   docker compose run --rm backend python scripts/ingest_data.py   # build the index
+#   docker compose restart backend
+# Entry point: http://<host>/  (nginx -> frontend, /api -> backend)
 
 networks:
   awash-network:
@@ -7,8 +12,8 @@ networks:
 volumes:
   postgres_data:
   redis_data:
-  qdrant_storage:
-  backend_data:
+  vector_store:   # FAISS index written by scripts/ingest_data.py
+  hf_cache:       # downloaded embedding / reranker models
 
 services:
   postgres:
@@ -17,9 +22,9 @@ services:
     environment:
       POSTGRES_DB: awash_chatbot
       POSTGRES_USER: ${POSTGRES_USER:-awash_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in infrastructure/.env}
     ports:
-      - "5434:5434"
+      - "127.0.0.1:5434:5432"   # host access for admin tools only
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -36,7 +41,7 @@ services:
     container_name: awash-redis
     command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"   # not exposed beyond this machine (no password set)
     volumes:
       - redis_data:/data
     restart: unless-stopped
@@ -48,64 +53,49 @@ services:
       timeout: 10s
       retries: 3
 
-  qdrant:
-    image: qdrant/qdrant:latest
-    container_name: awash-qdrant
-    ports:
-      - "6333:6333"
-    volumes:
-      - qdrant_storage:/qdrant/storage
-    environment:
-      QDRANT__SERVICE__HTTP_PORT: "6333"
-    restart: unless-stopped
-    networks:
-      - awash-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://10.1.12.21:6333/"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-
   backend:
-    build: ./backend
+    build:
+      context: ../backend
     container_name: awash-backend
     ports:
       - "8000:8000"
-    environment:
-      - ENVIRONMENT=production
-      - DEBUG=False
-      - API_KEY=${API_KEY}
-      - LLM_PROVIDER=${LLM_PROVIDER}
-      - LLM_MODEL=${LLM_MODEL}
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - QDRANT_HOST=qdrant
-      - REDIS_URL=redis://redis:6379
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/awash_chatbot
     env_file:
       - .env
+    environment:
+      ENVIRONMENT: production
+      API_KEY: ${API_KEY:?Set API_KEY in infrastructure/.env}
+      REDIS_URL: redis://redis:6379/0
+      # Synchronous SQLAlchemy engine -> psycopg2 driver
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-awash_user}:${POSTGRES_PASSWORD}@postgres:5432/awash_chatbot
+      HF_HOME: /models
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-      qdrant:
-        condition: service_healthy
     volumes:
-      - backend_data:/app/data
-      - ./backend:/app
+      - ../backend/data:/app/data:ro   # knowledge sources (see backend/data/README.md)
+      - vector_store:/app/vector_store
+      - hf_cache:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/v1/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s   # first start downloads the embedding model
     restart: unless-stopped
     networks:
       - awash-network
 
   frontend:
-    build: ./frontend
+    build:
+      context: ../frontend
+      args:
+        VITE_API_URL: /api/v1
+        VITE_API_KEY: ${API_KEY}
     container_name: awash-frontend
-    ports:
-      - "3021:80"
-    environment:
-      - VITE_API_URL=/api
+    expose:
+      - "80"
     depends_on:
       - backend
     restart: unless-stopped
@@ -117,10 +107,9 @@ services:
     container_name: awash-nginx
     ports:
       - "80:80"
-      - "443:443"
+      # TLS is not configured yet: add a 443 server block and mount certs to enable it.
     volumes:
-      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
-      - ./certs:/etc/nginx/certs
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - frontend
       - backend
@@ -132,9 +121,9 @@ services:
     image: prom/prometheus:v2.47.0
     container_name: awash-prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
-      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     depends_on:
       - backend
     restart: unless-stopped

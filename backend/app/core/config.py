@@ -12,6 +12,10 @@ from pathlib import Path
 # backend/ directory (app/core/config.py -> parents[2])
 BASE_DIR = Path(__file__).resolve().parents[2]
 
+# Convenience key for local development only. Settings validation refuses to
+# start with this value when ENVIRONMENT=production.
+DEV_API_KEY = "awash-insurance-2024-secure-key"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -21,13 +25,12 @@ class Settings(BaseSettings):
     )
 
     # API / security
-    api_key: str = "awash-insurance-2024-secure-key"
+    api_key: str = DEV_API_KEY
     environment: str = "development"
     debug: bool = True
-    cors_origins: List[str] = [
-        "http://10.1.12.21:3020",
-        "http://localhost:3020",
-    ]
+    # Explicit origins (set CORS_ORIGINS as a JSON list to override). Localhost
+    # and private-LAN origins are already covered by cors_origin_regex below.
+    cors_origins: List[str] = ["http://localhost:3020"]
     # Any localhost / private LAN origin so colleagues on the office network
     # can reach the API from whichever machine/IP the frontend is served on.
     cors_origin_regex: str = (
@@ -75,7 +78,16 @@ class Settings(BaseSettings):
 
     # RAG
     top_k: int = 5
-    similarity_threshold: float = 0.7
+    # Relevance gates. Retrieved passages below the gate are discarded, and if
+    # nothing passes the bot answers without knowledge-base context (see the
+    # generator's no-context prompt) instead of guessing.
+    #   - similarity_threshold: cosine similarity (0..1) of a passage to the
+    #     query. Used when the cross-encoder reranker is unavailable.
+    #   - rerank_min_score: cross-encoder logit. Used whenever the reranker ran.
+    # These defaults are untuned starting points; calibrate them against real
+    # documents (set LOG_LEVEL=DEBUG to log per-passage scores).
+    similarity_threshold: float = 0.35
+    rerank_min_score: float = -2.0
     chunk_size: int = 512
     chunk_overlap: int = 50
 
@@ -104,6 +116,14 @@ class Settings(BaseSettings):
             raise ValueError("GROQ_API_KEY is required when LLM_PROVIDER=groq")
         if self.llm_provider == "openai" and not self.openai_api_key:
             raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+        return self
+
+    @model_validator(mode="after")
+    def _check_production_secrets(self):
+        if self.environment == "production" and self.api_key == DEV_API_KEY:
+            raise ValueError(
+                "API_KEY must be set to a non-default value when ENVIRONMENT=production"
+            )
         return self
 
 

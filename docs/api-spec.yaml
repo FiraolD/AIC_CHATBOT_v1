@@ -1,0 +1,508 @@
+openapi: 3.1.0
+info:
+  title: smart Insurance AI Assistant API
+  description: Enterprise-grade intelligent chatbot for smart Insurance customers
+  version: 3.0.0
+paths:
+  /api/v1/chat:
+    post:
+      summary: Chat
+      description: Non-streaming chat with retrieval, memory and persistence.
+      operationId: chat_api_v1_chat_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+  /api/v1/chat/stream:
+    post:
+      summary: Chat Stream
+      description: Streaming chat over Server-Sent Events.
+      operationId: chat_stream_api_v1_chat_stream_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+  /api/v1/health:
+    get:
+      summary: Health
+      description: Shallow liveness probe (no dependency checks).
+      operationId: health_api_v1_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /api/v1/health/ready:
+    get:
+      summary: Readiness
+      description: Deep readiness probe covering vector store, LLM and database.
+      operationId: readiness_api_v1_health_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+  /api/v1/conversations/{session_id}/history:
+    get:
+      summary: Conversation History
+      operationId: conversation_history_api_v1_conversations__session_id__history_get
+      security:
+      - APIKeyHeader: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Session Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/insurance-types:
+    get:
+      summary: Get Insurance Types
+      operationId: get_insurance_types_api_v1_insurance_types_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/InsuranceType'
+                type: array
+                title: Response Get Insurance Types Api V1 Insurance Types Get
+      security:
+      - APIKeyHeader: []
+  /api/v1/feedback:
+    post:
+      summary: Submit Feedback
+      description: Persist user feedback for continuous improvement.
+      operationId: submit_feedback_api_v1_feedback_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+  /api/v1/quote/start:
+    post:
+      summary: Quote Start
+      description: Return the question flow for a given insurance product.
+      operationId: quote_start_api_v1_quote_start_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteStartRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteFlowResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+  /api/v1/quote/calculate:
+    post:
+      summary: Quote Calculate
+      description: Calculate a premium from the user's answers.
+      operationId: quote_calculate_api_v1_quote_calculate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+components:
+  schemas:
+    ChatRequest:
+      properties:
+        message:
+          type: string
+          maxLength: 4000
+          minLength: 1
+          title: Message
+        session_id:
+          anyOf:
+          - type: string
+            pattern: ^[a-zA-Z0-9\-_]{1,64}$
+          - type: 'null'
+          title: Session Id
+        metadata:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Metadata
+      type: object
+      required:
+      - message
+      title: ChatRequest
+    ChatResponse:
+      properties:
+        answer:
+          type: string
+          title: Answer
+        session_id:
+          type: string
+          title: Session Id
+        sources:
+          items:
+            $ref: '#/components/schemas/Source'
+          type: array
+          title: Sources
+          default: []
+      type: object
+      required:
+      - answer
+      - session_id
+      title: ChatResponse
+    FeedbackRequest:
+      properties:
+        session_id:
+          anyOf:
+          - type: string
+            pattern: ^[a-zA-Z0-9\-_]{1,64}$
+          - type: 'null'
+          title: Session Id
+        rating:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Rating
+        comment:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Comment
+      type: object
+      required:
+      - rating
+      title: FeedbackRequest
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    HealthResponse:
+      properties:
+        status:
+          type: string
+          title: Status
+        service:
+          type: string
+          title: Service
+      type: object
+      required:
+      - status
+      - service
+      title: HealthResponse
+    HistoryResponse:
+      properties:
+        session_id:
+          type: string
+          title: Session Id
+        messages:
+          items:
+            $ref: '#/components/schemas/MessageOut'
+          type: array
+          title: Messages
+          default: []
+      type: object
+      required:
+      - session_id
+      title: HistoryResponse
+    InsuranceType:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        icon:
+          type: string
+          title: Icon
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+      type: object
+      required:
+      - id
+      - name
+      - icon
+      title: InsuranceType
+    MessageOut:
+      properties:
+        role:
+          type: string
+          title: Role
+        content:
+          type: string
+          title: Content
+        created_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created At
+      type: object
+      required:
+      - role
+      - content
+      title: MessageOut
+    QuoteFlowResponse:
+      properties:
+        flow_id:
+          type: string
+          title: Flow Id
+        name:
+          type: string
+          title: Name
+        questions:
+          items:
+            $ref: '#/components/schemas/QuoteQuestion'
+          type: array
+          title: Questions
+      type: object
+      required:
+      - flow_id
+      - name
+      - questions
+      title: QuoteFlowResponse
+    QuoteQuestion:
+      properties:
+        id:
+          type: string
+          title: Id
+        text:
+          type: string
+          title: Text
+        type:
+          type: string
+          title: Type
+        options:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Options
+      type: object
+      required:
+      - id
+      - text
+      - type
+      title: QuoteQuestion
+    QuoteRequest:
+      properties:
+        flow_id:
+          type: string
+          pattern: ^[a-z_]{1,32}$
+          title: Flow Id
+        answers:
+          additionalProperties:
+            type: string
+          type: object
+          title: Answers
+      type: object
+      required:
+      - flow_id
+      - answers
+      title: QuoteRequest
+    QuoteResponse:
+      properties:
+        product_name:
+          type: string
+          title: Product Name
+        answers:
+          additionalProperties:
+            type: string
+          type: object
+          title: Answers
+        premium_monthly:
+          type: number
+          title: Premium Monthly
+        premium_annual:
+          type: number
+          title: Premium Annual
+        breakdown:
+          additionalProperties: true
+          type: object
+          title: Breakdown
+      type: object
+      required:
+      - product_name
+      - answers
+      - premium_monthly
+      - premium_annual
+      - breakdown
+      title: QuoteResponse
+    QuoteStartRequest:
+      properties:
+        flow_id:
+          type: string
+          pattern: ^[a-z_]{1,32}$
+          title: Flow Id
+      type: object
+      required:
+      - flow_id
+      title: QuoteStartRequest
+    ReadinessResponse:
+      properties:
+        status:
+          type: string
+          title: Status
+        components:
+          additionalProperties: true
+          type: object
+          title: Components
+        system:
+          additionalProperties: true
+          type: object
+          title: System
+      type: object
+      required:
+      - status
+      - components
+      - system
+      title: ReadinessResponse
+    Source:
+      properties:
+        text:
+          type: string
+          title: Text
+        score:
+          type: number
+          title: Score
+        source:
+          type: string
+          title: Source
+          default: knowledge-base
+      type: object
+      required:
+      - text
+      - score
+      title: Source
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    APIKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key

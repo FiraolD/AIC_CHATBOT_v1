@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+tests/
+vector_store/
+data/*.db
+data/docs/**/*.pdf
+data/departments/*.csv
+!data/departments/*.sample.csv
+*.log

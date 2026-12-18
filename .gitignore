@@ -216,3 +216,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Project data that must not be committed (repo may be public) ---
+# Generated vector index and the SQLite database (stores chat history)
+backend/vector_store/
+backend/data/*.db
+# Real knowledge sources: add your own locally, see backend/data/README.md
+backend/data/docs/**/*.pdf
+backend/data/departments/*.csv
+!backend/data/departments/*.sample.csv
+
+# Frontend
+node_modules/
+frontend/dist/

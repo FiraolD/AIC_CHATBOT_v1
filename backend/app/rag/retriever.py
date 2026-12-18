@@ -1,9 +1,15 @@
-"""Hybrid retriever: semantic (FAISS) + keyword (BM25), reranked, with citations.
+"""Hybrid retriever: semantic (FAISS) + keyword (BM25), reranked, relevance-gated.
+
+Candidates from both searches are merged, ranked by a cross-encoder (falling
+back to semantic similarity if the reranker cannot load), and then filtered by
+a relevance gate. If nothing passes the gate the result has an empty context,
+which the generator treats as "no verified knowledge" rather than guessing.
 
 All blocking work runs via asyncio.to_thread so the event loop stays free.
 """
 import asyncio
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -11,13 +17,24 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from ..core.config import settings
-from ..core.monitoring import Timer, retrieval_duration_seconds
+from ..core.monitoring import (
+    Timer,
+    retrieval_duration_seconds,
+    retrieval_no_context_total,
+)
 from .vector_store import vector_store
 
 logger = logging.getLogger(__name__)
 
 SEMANTIC_CANDIDATES = 10
 BM25_CANDIDATES = 5
+
+# Unicode-aware word tokens (handles punctuation, and scripts such as Ethiopic).
+_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
+
+
+def tokenize(text: str) -> List[str]:
+    return _TOKEN_RE.findall(text.lower())
 
 
 @dataclass
@@ -30,99 +47,120 @@ class Retriever:
     def __init__(self):
         self.bm25: Optional[BM25Okapi] = None
         self.documents: List[Dict[str, Any]] = []
+        self._corpus_version: Optional[int] = None
         self._rerank_failed = False
 
     # ------------------------------------------------------------------ #
     # Corpus management
     # ------------------------------------------------------------------ #
     def _ensure_bm25_corpus(self) -> None:
-        """Seed the BM25 corpus from the vector store's docstore (once)."""
-        if self.documents:
+        """(Re)build the BM25 corpus whenever the vector store content changed."""
+        version = getattr(vector_store, "version", None)
+        if self._corpus_version is not None and self._corpus_version == version:
             return
         try:
-            store = vector_store.vector_store
-            if store is None:
-                return
-            docs = []
-            for doc in store.docstore._dict.values():
-                if doc.metadata.get("type") == "system":
-                    continue
-                docs.append({"text": doc.page_content, "metadata": doc.metadata})
-            if docs:
-                self.documents = docs
-                self.bm25 = BM25Okapi(
-                    [d["text"].lower().split(" ") for d in docs]
-                )
-                logger.info(f"BM25 corpus built from {len(docs)} documents")
+            docs = list(vector_store.iter_documents())
+            self.documents = docs
+            self.bm25 = BM25Okapi([tokenize(d["text"]) for d in docs]) if docs else None
+            self._corpus_version = version
+            logger.info(f"BM25 corpus built from {len(docs)} documents")
         except Exception as e:
             logger.warning(f"Could not build BM25 corpus: {e}")
+
+    # ------------------------------------------------------------------ #
+    # Candidate generation
+    # ------------------------------------------------------------------ #
+    def _keyword_candidates(self, query: str) -> List[Dict[str, Any]]:
+        self._ensure_bm25_corpus()
+        if self.bm25 is None or not self.documents:
+            return []
+        try:
+            scores = self.bm25.get_scores(tokenize(query))
+            top_idx = np.argsort(scores)[::-1][:BM25_CANDIDATES]
+            return [
+                {
+                    "text": self.documents[i]["text"],
+                    "score": 0.0,  # no semantic similarity computed for keyword-only hits
+                    "metadata": self.documents[i]["metadata"],
+                }
+                for i in top_idx
+                if i < len(self.documents) and scores[i] > 0
+            ]
+        except Exception as e:
+            logger.warning(f"BM25 scoring failed: {e}")
+            return []
+
+    # ------------------------------------------------------------------ #
+    # Ranking + relevance gate
+    # ------------------------------------------------------------------ #
+    def _rank_and_gate(
+        self, query: str, candidates: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """Order candidates and drop those below the relevance gate.
+
+        - Reranker available: gate on the cross-encoder score (rerank_min_score).
+        - Reranker unavailable: order by semantic similarity and gate on
+          similarity_threshold. Keyword-only hits have no similarity and are
+          dropped in this mode.
+        """
+        if not self._rerank_failed:
+            try:
+                from .reranker import get_reranker
+
+                ranked = get_reranker().rerank(query, [c["text"] for c in candidates])
+                kept = []
+                for idx, rerank_score in ranked[: settings.top_k]:
+                    item = dict(candidates[idx])
+                    item["rerank_score"] = rerank_score
+                    passed = rerank_score >= settings.rerank_min_score
+                    logger.debug(
+                        f"rerank={rerank_score:.2f} passed={passed} "
+                        f"src={item['metadata'].get('source')} text={item['text'][:60]!r}"
+                    )
+                    if passed:
+                        kept.append(item)
+                return kept
+            except Exception as e:
+                self._rerank_failed = True
+                logger.warning(f"Reranker unavailable, using semantic order: {e}")
+
+        ordered = sorted(candidates, key=lambda c: c["score"], reverse=True)[: settings.top_k]
+        for c in ordered:
+            logger.debug(
+                f"similarity={c['score']:.2f} "
+                f"passed={c['score'] >= settings.similarity_threshold} "
+                f"src={c['metadata'].get('source')} text={c['text'][:60]!r}"
+            )
+        return [c for c in ordered if c["score"] >= settings.similarity_threshold]
 
     # ------------------------------------------------------------------ #
     # Sync pipeline (runs in a worker thread)
     # ------------------------------------------------------------------ #
     def _retrieve_sync(self, query: str) -> RetrievalResult:
-        # 1. Semantic candidates (with metadata and similarity scores)
-        semantic_results = vector_store.search(query, limit=SEMANTIC_CANDIDATES)
-
-        # 2. Keyword candidates
-        self._ensure_bm25_corpus()
-        bm25_texts: List[str] = []
-        if self.bm25 is not None and self.documents:
-            try:
-                scores = self.bm25.get_scores(query.lower().split(" "))
-                top_idx = np.argsort(scores)[::-1][:BM25_CANDIDATES]
-                bm25_texts = [
-                    self.documents[i]["text"]
-                    for i in top_idx
-                    if i < len(self.documents) and scores[i] > 0
-                ]
-            except Exception as e:
-                logger.warning(f"BM25 scoring failed: {e}")
-
-        # 3. Merge + dedupe, preserving semantic metadata where available
+        # Merge semantic + keyword candidates, de-duplicated by text
         merged: Dict[str, Dict[str, Any]] = {}
-        for r in semantic_results:
+        for r in vector_store.search(query, limit=SEMANTIC_CANDIDATES):
             merged.setdefault(r["text"], {
                 "text": r["text"],
                 "score": r["score"],
                 "metadata": r.get("metadata", {}),
             })
-        for text_ in bm25_texts:
-            merged.setdefault(text_, {"text": text_, "score": 0.0, "metadata": {}})
+        for c in self._keyword_candidates(query):
+            merged.setdefault(c["text"], c)
 
         candidates = list(merged.values())
-        if not candidates:
+        selected = self._rank_and_gate(query, candidates) if candidates else []
+
+        if not selected:
+            retrieval_no_context_total.inc()
             return RetrievalResult(context="", sources=[])
 
-        # 4. Rerank with the cross-encoder (falls back to semantic order)
-        if not self._rerank_failed:
-            try:
-                from .reranker import get_reranker
-
-                ranked = get_reranker().rerank(
-                    query, [c["text"] for c in candidates]
-                )
-                ordered = []
-                for idx, rerank_score in ranked[: settings.top_k]:
-                    item = dict(candidates[idx])
-                    item["rerank_score"] = rerank_score
-                    ordered.append(item)
-                candidates = ordered
-            except Exception as e:
-                self._rerank_failed = True
-                logger.warning(f"Reranker unavailable, using semantic order: {e}")
-                candidates = sorted(
-                    candidates, key=lambda c: c["score"], reverse=True
-                )[: settings.top_k]
-
-        # 5. Build context + citation sources
         context_parts = []
         sources = []
-        for i, c in enumerate(candidates, 1):
+        for i, c in enumerate(selected, 1):
             context_parts.append(f"[Relevant Info #{i}]\n{c['text']}")
-            snippet = c["text"][:300]
             sources.append({
-                "text": snippet,
+                "text": c["text"][:300],
                 "score": round(float(c.get("rerank_score", c["score"])), 4),
                 "source": c["metadata"].get("source", "knowledge-base"),
             })

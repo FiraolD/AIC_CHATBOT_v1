@@ -27,17 +27,33 @@ from ..core.monitoring import llm_duration_seconds, llm_requests_total
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You are awashAI, a professional insurance assistant for smart Insurance Company.
+SUPPORT_PHONE = "+251-11-6185000"
+
+SYSTEM_PROMPT = f"""You are awashAI, a professional insurance assistant for smart Insurance Company.
 IMPORTANT RULES:
 - Be helpful, professional, and friendly
 - Use 🛡️ emoji occasionally to be warm
-- Focus on Ethiopian insurance context and specifically focus on smart Insurance context and its products, services, and offerings. Be knowledgeable about their products, services, and offerings.
-- Always suggest contacting customer service for urgent claims: +251-11-6185000
+- Focus on Ethiopian insurance context and specifically focus on smart Insurance context and its products, services, and offerings.
+- Base every statement about products, coverage, premiums, prices, claims procedures, policy terms, deadlines, limits or company specifics ONLY on the knowledge-base context provided in the user's message. Never invent or guess figures, dates, prices, coverage terms or procedures.
+- If the context does not contain the answer, say you don't have verified information on that and offer to connect the user with a human agent or customer service
+- Always suggest contacting customer service for urgent claims: {SUPPORT_PHONE}
 - Never give legal advice - recommend consulting official policy documents
 - Provide clear, actionable answers (2-4 sentences when possible)
-- If unsure, offer to connect with a human agent
 - Available products: Motor, Health, Life, Property, Travel, Engineering, Marine Insurance
 - Hours: Monday-Friday 8:30 AM - 5:00 PM (East Africa Time)"""
+
+WITH_CONTEXT_TEMPLATE = """Knowledge-base context:
+{context}
+
+User question: {query}
+
+Answer using only the context above. If it does not contain the answer, say so and refer the user to customer service instead of guessing."""
+
+NO_CONTEXT_TEMPLATE = """No verified knowledge-base information matched this question.
+
+User question: {query}
+
+If this is a greeting, a thank-you, or a question about what you can help with, respond naturally and briefly. For any question about specific coverage, premiums, prices, claims, policy terms or company procedures, do NOT answer from general knowledge: explain that you don't have verified information on that, and refer the user to customer service ({phone}) or offer to connect them with a human agent."""
 
 
 def _is_retryable(exc: Exception) -> bool:
@@ -90,16 +106,11 @@ class StreamGenerator:
                     {"role": turn["role"], "content": turn.get("content", "")}
                 )
 
-        messages.append({
-            "role": "user",
-            "content": f"""
-Context from our knowledge base:
-{context if context else "No specific context found. Use general insurance knowledge."}
-
-User question: {query}
-Provide a helpful, accurate response based on the context above.
-If the exact answer isn't in context, provide general guidance and offer to connect with an agent.""",
-        })
+        if context:
+            content = WITH_CONTEXT_TEMPLATE.format(context=context, query=query)
+        else:
+            content = NO_CONTEXT_TEMPLATE.format(query=query, phone=SUPPORT_PHONE)
+        messages.append({"role": "user", "content": content})
         return messages
 
     async def _stream_model(

@@ -45,6 +45,11 @@ retrieval_duration_seconds = Histogram(
     buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
 )
 
+retrieval_no_context_total = Counter(
+    "retrieval_no_context_total",
+    "Queries where no passage passed the relevance gate (answered without context)",
+)
+
 # --- Business metrics ---
 chat_messages_total = Counter(
     "chat_messages_total",

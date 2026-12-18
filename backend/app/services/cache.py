@@ -16,9 +16,12 @@ class CacheManager:
     
     def _init_redis(self):
         """Initialize Redis connection"""
+        redis_url = settings.redis_url
+        if not redis_url:
+            logger.info("REDIS_URL not set. Caching disabled.")
+            return
+
         try:
-            redis_url = getattr(settings, 'REDIS_URL', 'redis://10.1.12.21:6379/0')
-            
             pool = ConnectionPool.from_url(
                 redis_url,
                 decode_responses=True,

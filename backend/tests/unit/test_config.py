@@ -36,3 +36,39 @@ def test_sqlite_default_database_url():
     from app.core.config import settings
 
     assert settings.database_url.startswith("sqlite:///")
+
+
+def test_production_rejects_default_api_key(monkeypatch):
+    from app.core.config import DEV_API_KEY
+
+    monkeypatch.delenv("API_KEY", raising=False)
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(
+            environment="production",
+            api_key=DEV_API_KEY,
+            groq_api_key="gsk_test",
+            _env_file=None,
+        )
+    assert "API_KEY" in str(exc_info.value)
+
+
+def test_production_accepts_custom_api_key():
+    settings = Settings(
+        environment="production",
+        api_key="a-real-secret",
+        groq_api_key="gsk_test",
+        _env_file=None,
+    )
+    assert settings.debug is False
+
+
+def test_development_allows_default_api_key():
+    from app.core.config import DEV_API_KEY
+
+    settings = Settings(
+        environment="development",
+        api_key=DEV_API_KEY,
+        groq_api_key="gsk_test",
+        _env_file=None,
+    )
+    assert settings.api_key == DEV_API_KEY

@@ -15,8 +15,10 @@ import pytest
 
 # --- Environment must be ready before the app is imported -------------- #
 _TEST_DB = Path(tempfile.gettempdir()) / f"awash_test_{os.getpid()}.db"
+_TEST_VECTOR_DIR = Path(tempfile.gettempdir()) / f"awash_test_vs_{os.getpid()}"
 
 os.environ.update({
+    "VECTOR_STORE_PATH": str(_TEST_VECTOR_DIR),
     "ENVIRONMENT": "testing",
     "DEBUG": "false",
     "LOG_LEVEL": "WARNING",
