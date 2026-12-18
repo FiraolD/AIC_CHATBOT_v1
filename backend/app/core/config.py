@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     llm_timeout: float = 30.0
     llm_retries: int = 2
 
+    # Follow-up handling: rewrite short/ambiguous messages into standalone
+    # retrieval queries using the conversation history (see rag/query_rewriter.py)
+    query_rewrite_enabled: bool = True
+    rewrite_model: Optional[str] = None   # defaults to the first fallback model
+    rewrite_timeout: float = 6.0
+
     # Conversation memory
     memory_window: int = 6
     max_message_length: int = 4000

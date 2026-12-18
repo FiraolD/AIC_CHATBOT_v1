@@ -49,6 +49,7 @@ sys.modules["app.rag.vector_store"] = _fake_module
 from app.core.middleware.rate_limit import in_memory_window  # noqa: E402
 from app.main import app  # noqa: E402
 from app.rag.generator import generator  # noqa: E402
+from app.rag.query_rewriter import query_rewriter  # noqa: E402
 from app.rag.retriever import RetrievalResult, retriever  # noqa: E402
 
 API_KEY = "test-api-key"
@@ -81,6 +82,11 @@ async def _fake_get_result(query):
     return RetrievalResult(context="canned context", sources=list(CANNED_SOURCES))
 
 
+async def _fake_rewrite(message, history):
+    """Identity rewrite: no LLM call from the rewriter in tests."""
+    return message
+
+
 @pytest.fixture(scope="session")
 def client():
     from fastapi.testclient import TestClient
@@ -102,3 +108,4 @@ def _stub_rag(monkeypatch):
     """Replace generator and retriever so no external call is ever made."""
     monkeypatch.setattr(generator, "stream_answer", _fake_stream_answer)
     monkeypatch.setattr(retriever, "get_result", _fake_get_result)
+    monkeypatch.setattr(query_rewriter, "rewrite", _fake_rewrite)

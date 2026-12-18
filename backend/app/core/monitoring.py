@@ -50,6 +50,12 @@ retrieval_no_context_total = Counter(
     "Queries where no passage passed the relevance gate (answered without context)",
 )
 
+query_rewrites_total = Counter(
+    "query_rewrites_total",
+    "Follow-up query rewrites by outcome",
+    ["outcome"],  # skipped | llm | fallback
+)
+
 # --- Business metrics ---
 chat_messages_total = Counter(
     "chat_messages_total",

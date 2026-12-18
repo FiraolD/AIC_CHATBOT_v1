@@ -44,22 +44,27 @@ class RetrievalResult:
 
 
 class Retriever:
-    def __init__(self):
+    def __init__(self, store=None):
+        # Evaluation tooling can pass its own store; the app uses the singleton.
+        self._custom_store = store
         self.bm25: Optional[BM25Okapi] = None
         self.documents: List[Dict[str, Any]] = []
         self._corpus_version: Optional[int] = None
         self._rerank_failed = False
+
+    def _store(self):
+        return self._custom_store if self._custom_store is not None else vector_store
 
     # ------------------------------------------------------------------ #
     # Corpus management
     # ------------------------------------------------------------------ #
     def _ensure_bm25_corpus(self) -> None:
         """(Re)build the BM25 corpus whenever the vector store content changed."""
-        version = getattr(vector_store, "version", None)
+        version = getattr(self._store(), "version", None)
         if self._corpus_version is not None and self._corpus_version == version:
             return
         try:
-            docs = list(vector_store.iter_documents())
+            docs = list(self._store().iter_documents())
             self.documents = docs
             self.bm25 = BM25Okapi([tokenize(d["text"]) for d in docs]) if docs else None
             self._corpus_version = version
@@ -93,53 +98,60 @@ class Retriever:
     # ------------------------------------------------------------------ #
     # Ranking + relevance gate
     # ------------------------------------------------------------------ #
-    def _rank_and_gate(
-        self, query: str, candidates: List[Dict[str, Any]]
-    ) -> List[Dict[str, Any]]:
-        """Order candidates and drop those below the relevance gate.
+    def _rank(self, query: str, candidates: List[Dict[str, Any]]):
+        """Order candidates best-first. Returns (ranked, mode).
 
-        - Reranker available: gate on the cross-encoder score (rerank_min_score).
-        - Reranker unavailable: order by semantic similarity and gate on
-          similarity_threshold. Keyword-only hits have no similarity and are
-          dropped in this mode.
+        Each item gets "gate_score", the number the relevance gate compares:
+        - mode "rerank": the cross-encoder score (gate: rerank_min_score).
+        - mode "similarity": semantic cosine similarity (gate: similarity_threshold),
+          used when the reranker is unavailable. Keyword-only hits have no
+          similarity (0.0) and therefore never pass in this mode.
         """
         if not self._rerank_failed:
             try:
                 from .reranker import get_reranker
 
                 ranked = get_reranker().rerank(query, [c["text"] for c in candidates])
-                kept = []
+                items = []
                 for idx, rerank_score in ranked[: settings.top_k]:
                     item = dict(candidates[idx])
                     item["rerank_score"] = rerank_score
-                    passed = rerank_score >= settings.rerank_min_score
-                    logger.debug(
-                        f"rerank={rerank_score:.2f} passed={passed} "
-                        f"src={item['metadata'].get('source')} text={item['text'][:60]!r}"
-                    )
-                    if passed:
-                        kept.append(item)
-                return kept
+                    item["gate_score"] = rerank_score
+                    items.append(item)
+                return items, "rerank"
             except Exception as e:
                 self._rerank_failed = True
                 logger.warning(f"Reranker unavailable, using semantic order: {e}")
 
         ordered = sorted(candidates, key=lambda c: c["score"], reverse=True)[: settings.top_k]
+        items = []
         for c in ordered:
-            logger.debug(
-                f"similarity={c['score']:.2f} "
-                f"passed={c['score'] >= settings.similarity_threshold} "
-                f"src={c['metadata'].get('source')} text={c['text'][:60]!r}"
-            )
-        return [c for c in ordered if c["score"] >= settings.similarity_threshold]
+            item = dict(c)
+            item["gate_score"] = c["score"]
+            items.append(item)
+        return items, "similarity"
 
-    # ------------------------------------------------------------------ #
-    # Sync pipeline (runs in a worker thread)
-    # ------------------------------------------------------------------ #
-    def _retrieve_sync(self, query: str) -> RetrievalResult:
-        # Merge semantic + keyword candidates, de-duplicated by text
+    @staticmethod
+    def _gate_threshold(mode: str) -> float:
+        return settings.rerank_min_score if mode == "rerank" else settings.similarity_threshold
+
+    def _rank_and_gate(
+        self, query: str, candidates: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """Rank candidates and drop those below the relevance gate."""
+        ranked, mode = self._rank(query, candidates)
+        threshold = self._gate_threshold(mode)
+        for item in ranked:
+            logger.debug(
+                f"{mode}={item['gate_score']:.2f} passed={item['gate_score'] >= threshold} "
+                f"src={item['metadata'].get('source')} text={item['text'][:60]!r}"
+            )
+        return [item for item in ranked if item["gate_score"] >= threshold]
+
+    def _candidates(self, query: str) -> List[Dict[str, Any]]:
+        """Merge semantic + keyword candidates, de-duplicated by text."""
         merged: Dict[str, Dict[str, Any]] = {}
-        for r in vector_store.search(query, limit=SEMANTIC_CANDIDATES):
+        for r in self._store().search(query, limit=SEMANTIC_CANDIDATES):
             merged.setdefault(r["text"], {
                 "text": r["text"],
                 "score": r["score"],
@@ -147,8 +159,23 @@ class Retriever:
             })
         for c in self._keyword_candidates(query):
             merged.setdefault(c["text"], c)
+        return list(merged.values())
 
-        candidates = list(merged.values())
+    def inspect(self, query: str):
+        """Ranked, UNGATED candidates plus the ranking mode.
+
+        For evaluation tooling that sweeps the relevance thresholds offline.
+        """
+        candidates = self._candidates(query)
+        if not candidates:
+            return [], ("similarity" if self._rerank_failed else "rerank")
+        return self._rank(query, candidates)
+
+    # ------------------------------------------------------------------ #
+    # Sync pipeline (runs in a worker thread)
+    # ------------------------------------------------------------------ #
+    def _retrieve_sync(self, query: str) -> RetrievalResult:
+        candidates = self._candidates(query)
         selected = self._rank_and_gate(query, candidates) if candidates else []
 
         if not selected:

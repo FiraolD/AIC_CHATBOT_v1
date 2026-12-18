@@ -180,3 +180,41 @@ def test_rate_limit_returns_429_with_retry_after(client, monkeypatch):
     assert second.status_code == 429
     assert second.json()["error_code"] == "RATE_LIMIT_ERROR"
     assert int(second.headers["Retry-After"]) >= 1
+
+
+# ------------------------------------------------------------------ #
+# Follow-up query rewriting
+# ------------------------------------------------------------------ #
+def test_retriever_receives_the_rewritten_query_but_generator_the_original(client, monkeypatch):
+    from app.rag.generator import generator
+    from app.rag.query_rewriter import query_rewriter
+    from app.rag.retriever import RetrievalResult, retriever
+
+    seen = {}
+
+    async def rewrite(message, history):
+        seen["history_len"] = len(history)
+        return "REWRITTEN QUERY"
+
+    async def get_result(query):
+        seen["retrieval_query"] = query
+        return RetrievalResult(context="ctx", sources=[])
+
+    async def stream_answer(query, context, history=None):
+        seen["generator_query"] = query
+        yield "ok"
+
+    monkeypatch.setattr(query_rewriter, "rewrite", rewrite)
+    monkeypatch.setattr(retriever, "get_result", get_result)
+    monkeypatch.setattr(generator, "stream_answer", stream_answer)
+
+    for path in ("/api/v1/chat", "/api/v1/chat/stream"):
+        seen.clear()
+        resp = client.post(
+            path,
+            json=_chat_payload("and for third party?", session_id="rewrite-session"),
+            headers=AUTH_HEADERS,
+        )
+        assert resp.status_code == 200
+        assert seen["retrieval_query"] == "REWRITTEN QUERY", path
+        assert seen["generator_query"] == "and for third party?", path

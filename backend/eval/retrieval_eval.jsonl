@@ -1,0 +1,36 @@
+{"id": "general-premium", "category": "in_scope", "question": "How much do I pay for my insurance cover each year?", "expect": "What is an insurance premium?"}
+{"id": "general-deductible", "category": "in_scope", "question": "What part of a loss do I have to pay myself?", "expect": "What is a deductible or excess?"}
+{"id": "general-sum-insured", "category": "in_scope", "question": "What is the maximum the insurer will pay out?", "expect": "What does sum insured mean?"}
+{"id": "general-policy-doc", "category": "in_scope", "question": "Where can I see what my policy includes and excludes?", "expect": "What is a policy document or certificate?"}
+{"id": "general-exclusion", "category": "in_scope", "question": "What kinds of losses are not covered by my policy?", "expect": "What is an exclusion?"}
+{"id": "general-renew", "category": "in_scope", "question": "My policy expires soon, how do I extend it?", "expect": "How do I renew my policy?"}
+{"id": "general-lapse", "category": "in_scope", "question": "What if I forgot to pay and my cover ended?", "expect": "What happens if my policy lapses?"}
+{"id": "general-cancel", "category": "in_scope", "question": "I want to stop my policy early", "expect": "Can I cancel my policy?"}
+{"id": "product-third-party", "category": "in_scope", "question": "Which motor cover only protects other people?", "expect": "What is third-party motor insurance?"}
+{"id": "product-comprehensive", "category": "in_scope", "question": "Does full motor cover include theft of my car?", "expect": "What does comprehensive motor insurance cover?"}
+{"id": "product-health", "category": "in_scope", "question": "Will insurance pay my hospital bills?", "expect": "What does health insurance usually cover?"}
+{"id": "product-life", "category": "in_scope", "question": "What happens to my family financially if I die?", "expect": "What is life insurance?"}
+{"id": "product-property", "category": "in_scope", "question": "Is my house protected against fire?", "expect": "What does property insurance usually cover?"}
+{"id": "product-travel", "category": "in_scope", "question": "Does travel cover include lost luggage?", "expect": "What does travel insurance usually cover?"}
+{"id": "product-marine", "category": "in_scope", "question": "Insurance for goods shipped by sea", "expect": "What is marine cargo insurance?"}
+{"id": "product-engineering", "category": "in_scope", "question": "Cover for construction machinery breakdown", "expect": "What is engineering insurance?"}
+{"id": "claims-steps", "category": "in_scope", "question": "How do I make a claim?", "expect": "What are the general steps to make a claim?"}
+{"id": "claims-documents", "category": "in_scope", "question": "Which papers do I need to claim for my car?", "expect": "What documents are usually needed for a motor claim?"}
+{"id": "claims-accident", "category": "in_scope", "question": "I just had a crash, what should I do now?", "expect": "What should I do right after an accident?"}
+{"id": "claims-deadline", "category": "in_scope", "question": "How long do I have to report a loss?", "expect": "Is there a time limit for reporting a claim?"}
+{"id": "claims-after", "category": "in_scope", "question": "What comes after I submit my claim?", "expect": "What happens after I submit a claim?"}
+{"id": "claims-rejected", "category": "in_scope", "question": "Why was my claim turned down?", "expect": "Why might a claim be rejected?"}
+{"id": "claims-amount", "category": "in_scope", "question": "How is my payout calculated?", "expect": "How is the claim amount decided?"}
+{"id": "claims-garage", "category": "in_scope", "question": "Can I take my car to any garage for repairs?", "expect": "Can I choose my own repair garage?"}
+{"id": "followup-third-party", "category": "follow_up", "question": "and for third party?", "expect": "What is third-party motor insurance?", "history": [{"role": "user", "content": "What does comprehensive motor insurance cover?"}, {"role": "assistant", "content": "It covers own damage, theft and fire."}]}
+{"id": "followup-documents", "category": "follow_up", "question": "what documents do I need for that?", "expect": "What documents are usually needed for a motor claim?", "history": [{"role": "user", "content": "How do I make a motor insurance claim?"}, {"role": "assistant", "content": "Notify your insurer and complete the claim form."}]}
+{"id": "followup-sum-insured", "category": "follow_up", "question": "and how is it different from the sum insured?", "expect": "What does sum insured mean?", "history": [{"role": "user", "content": "What is a deductible?"}, {"role": "assistant", "content": "The part of a loss you pay yourself."}]}
+{"id": "followup-refund", "category": "follow_up", "question": "will I get any money back?", "expect": "Can I cancel my policy?", "history": [{"role": "user", "content": "Can I cancel my policy?"}, {"role": "assistant", "content": "Yes, depending on the policy terms."}]}
+{"id": "oos-weather", "category": "out_of_scope", "question": "What's the weather in Addis Ababa today?", "expect": null}
+{"id": "oos-football", "category": "out_of_scope", "question": "Who won the football match last night?", "expect": null}
+{"id": "oos-recipe", "category": "out_of_scope", "question": "Give me a recipe for injera", "expect": null}
+{"id": "oos-code", "category": "out_of_scope", "question": "Write a Python function to sort a list", "expect": null}
+{"id": "oos-bitcoin", "category": "out_of_scope", "question": "What is the price of Bitcoin?", "expect": null}
+{"id": "oos-capital", "category": "out_of_scope", "question": "What is the capital of France?", "expect": null}
+{"id": "oos-joke", "category": "out_of_scope", "question": "Tell me a joke", "expect": null}
+{"id": "oos-laptop", "category": "out_of_scope", "question": "How do I fix my laptop screen?", "expect": null}

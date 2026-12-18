@@ -11,6 +11,7 @@ from ...core.config import settings
 from ...core.monitoring import chat_messages_total
 from ...core.security import verify_api_key
 from ...rag.generator import generator
+from ...rag.query_rewriter import query_rewriter
 from ...rag.retriever import retriever
 from ...services.database import db_manager
 from ...services.monitoring import system_monitor
@@ -50,7 +51,8 @@ async def chat(request: ChatRequest, api_key: str = Depends(verify_api_key)):
     session_id = request.session_id or uuid.uuid4().hex
 
     history = await db_manager.get_history(session_id, settings.memory_window)
-    result = await retriever.get_result(request.message)
+    search_query = await query_rewriter.rewrite(request.message, history)
+    result = await retriever.get_result(search_query)
 
     chunks: List[str] = []
     try:
@@ -87,7 +89,8 @@ async def chat_stream(request: ChatRequest, api_key: str = Depends(verify_api_ke
         chunks: List[str] = []
         try:
             history = await db_manager.get_history(session_id, settings.memory_window)
-            result = await retriever.get_result(request.message)
+            search_query = await query_rewriter.rewrite(request.message, history)
+            result = await retriever.get_result(search_query)
 
             yield _sse({"type": "start", "session_id": session_id})
             yield _sse({"type": "sources", "sources": result.sources[:3]})

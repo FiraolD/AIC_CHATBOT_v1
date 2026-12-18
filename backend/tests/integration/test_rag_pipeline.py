@@ -6,55 +6,25 @@ This verifies ingestion -> persistence -> search -> hybrid retrieval -> gating.
 It does not measure semantic quality; calibrate thresholds on real data.
 """
 import importlib.util
-import re
 import sys
 import types
-import zlib
 
 import pytest
 
-np = pytest.importorskip("numpy")
+pytest.importorskip("numpy")
 pytest.importorskip("faiss")
 pytest.importorskip("langchain_community")
-from langchain_core.embeddings import Embeddings  # noqa: E402
 
 import app.rag.retriever as retriever_module  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from conftest import BACKEND_DIR  # noqa: E402
-
-DIM = 1024
-
-
-def _embed(text: str):
-    vec = np.zeros(DIM, dtype="float32")
-    for token in re.findall(r"\w+", text.lower()):
-        vec[zlib.crc32(token.encode()) % DIM] += 1.0
-    norm = np.linalg.norm(vec)
-    return (vec / norm if norm else vec).tolist()
-
-
-class FakeEmbeddings(Embeddings):
-    def embed_documents(self, texts):
-        return [_embed(t) for t in texts]
-
-    def embed_query(self, text):
-        return _embed(text)
+from fakes import FakeEmbeddings, load_vector_store_module  # noqa: E402
 
 
 @pytest.fixture
 def vs_module(monkeypatch):
-    """Load the real vector_store module with the HF embedding class faked."""
-    fake_hf = types.ModuleType("langchain_huggingface")
-    fake_hf.HuggingFaceEmbeddings = lambda **kwargs: FakeEmbeddings()
-    monkeypatch.setitem(sys.modules, "langchain_huggingface", fake_hf)
-
-    spec = importlib.util.spec_from_file_location(
-        "app.rag._vector_store_under_test",
-        BACKEND_DIR / "app" / "rag" / "vector_store.py",
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """The real vector_store module with the HF embedding class faked."""
+    return load_vector_store_module(monkeypatch)
 
 
 @pytest.fixture

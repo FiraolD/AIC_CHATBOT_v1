@@ -40,6 +40,8 @@ npm run dev                                           # http://localhost:3020
 
 **Tests:** `cd backend && pytest`
 
+**Tune retrieval:** `python scripts/evaluate_retrieval.py --with-placeholder` scores retrieval and suggests relevance thresholds (see `backend/eval/README.md`).
+
 **Docker:** `cd infrastructure && cp .env.example .env` (fill in the secrets), then `docker compose up -d --build`. See the header of `infrastructure/docker-compose.yml`.
 
 The first run downloads the embedding and reranker models from Hugging Face.
