@@ -12,7 +12,7 @@ from rank_bm25 import BM25Okapi
 
 from ..core.config import settings
 from ..core.monitoring import Timer, retrieval_duration_seconds
-from .vector_store import vector_store
+from .vector_store import get_vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ class Retriever:
         if self.documents:
             return
         try:
-            store = vector_store.vector_store
+            store = get_vector_store().vector_store
             if store is None:
                 return
             docs = []
@@ -62,7 +62,9 @@ class Retriever:
     # ------------------------------------------------------------------ #
     def _retrieve_sync(self, query: str) -> RetrievalResult:
         # 1. Semantic candidates (with metadata and similarity scores)
-        semantic_results = vector_store.search(query, limit=SEMANTIC_CANDIDATES)
+        semantic_results = get_vector_store().search(
+            query, limit=SEMANTIC_CANDIDATES
+        )
 
         # 2. Keyword candidates
         self._ensure_bm25_corpus()

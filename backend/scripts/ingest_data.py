@@ -7,7 +7,7 @@ import logging
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from app.rag.vector_store import vector_store
+from app.rag.vector_store import initialize_vector_store
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -124,6 +124,7 @@ def load_csv_data(csv_path: Path):
 
 def main():
     print("🔄 Starting data ingestion process...")
+    vector_store = initialize_vector_store()
     
     # Clear existing collection
     try:

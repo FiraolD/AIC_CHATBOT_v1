@@ -27,7 +27,9 @@ async def lifespan(app: FastAPI):
     logger.info("smart AI Assistant Backend starting")
 
     # Warm up the vector store (loads embeddings + FAISS index)
-    from .rag.vector_store import vector_store  # noqa: F401
+    from .rag.vector_store import initialize_vector_store
+
+    initialize_vector_store()
 
     logger.info("Vector store ready")
 
@@ -137,4 +139,5 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=8000,
         reload=settings.debug,
+        reload_dirs=["app"] if settings.debug else None,
     )

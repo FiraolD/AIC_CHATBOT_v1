@@ -5,10 +5,11 @@ routing, validation, auth, persistence and middleware without any LLM or
 network calls.
 """
 import json
+import logging
 import sqlite3
 
 from app.core.config import settings
-from conftest import API_KEY, AUTH_HEADERS, CANNED_ANSWER
+from conftest import API_KEY, AUTH_HEADERS, CANNED_ANSWER, CANNED_TOKENS
 
 
 def _chat_payload(message="What does motor insurance cover?", session_id=None):
@@ -112,6 +113,28 @@ def test_chat_stream_sse_events(client):
     assert types[-1] == "end"
     tokens = "".join(e["content"] for e in events if e["type"] == "token")
     assert tokens == CANNED_ANSWER
+
+
+def test_chat_stream_logs_phase_timings(client, caplog):
+    with caplog.at_level(logging.INFO, logger="app.api.v1.routes"):
+        resp = client.post(
+            "/api/v1/chat/stream", json=_chat_payload(), headers=AUTH_HEADERS
+        )
+
+    assert resp.status_code == 200
+    record = next(
+        record
+        for record in caplog.records
+        if record.name == "app.api.v1.routes"
+        and record.getMessage() == "Chat stream finished"
+    )
+    assert record.stream_outcome == "completed"
+    assert record.duration_seconds >= 0
+    assert record.history_duration_seconds >= 0
+    assert record.retrieval_duration_seconds >= 0
+    assert record.generation_duration_seconds >= 0
+    assert record.time_to_first_token_seconds >= 0
+    assert record.token_chunks == len(CANNED_TOKENS)
 
 
 # ------------------------------------------------------------------ #

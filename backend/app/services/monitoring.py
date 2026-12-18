@@ -15,10 +15,11 @@ class SystemMonitor:
     def vector_doc_count(self) -> int:
         """Document count in the FAISS index without running a search."""
         try:
-            from ..rag.vector_store import vector_store
+            from ..rag.vector_store import get_vector_store
 
-            if vector_store.vector_store is not None:
-                return int(vector_store.vector_store.index.ntotal)
+            store = get_vector_store().vector_store
+            if store is not None:
+                return int(store.index.ntotal)
         except Exception:
             pass
         return -1

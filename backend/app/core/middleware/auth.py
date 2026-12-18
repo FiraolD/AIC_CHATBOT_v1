@@ -38,12 +38,17 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         try:
             response = await call_next(request)
             process_time = time.time() - start_time
-            
-            # Log response
+
+            is_streaming = response.headers.get("content-type", "").startswith(
+                "text/event-stream"
+            )
+            duration_label = (
+                "Time to response start" if is_streaming else "Duration"
+            )
             logger.info(
                 f"RES: {response.status_code} | "
                 f"Path: {request.url.path} | "
-                f"Duration: {process_time:.3f}s"
+                f"{duration_label}: {process_time:.3f}s"
             )
             
             response.headers["X-Process-Time"] = str(process_time)

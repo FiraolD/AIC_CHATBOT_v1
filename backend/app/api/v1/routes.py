@@ -1,6 +1,8 @@
 """v1 API routes: chat (sync + SSE), health, history, feedback, catalog."""
+import asyncio
 import json
 import logging
+import time
 import uuid
 from typing import AsyncGenerator, List
 
@@ -84,17 +86,33 @@ async def chat_stream(request: ChatRequest, api_key: str = Depends(verify_api_ke
     session_id = request.session_id or uuid.uuid4().hex
 
     async def event_generator() -> AsyncGenerator[str, None]:
+        started_at = time.perf_counter()
+        history_duration = None
+        retrieval_duration = None
+        generation_started_at = None
+        first_token_at = None
+        token_chunks = 0
+        outcome = "error"
         chunks: List[str] = []
         try:
+            phase_started_at = time.perf_counter()
             history = await db_manager.get_history(session_id, settings.memory_window)
+            history_duration = time.perf_counter() - phase_started_at
+
+            phase_started_at = time.perf_counter()
             result = await retriever.get_result(request.message)
+            retrieval_duration = time.perf_counter() - phase_started_at
 
             yield _sse({"type": "start", "session_id": session_id})
             yield _sse({"type": "sources", "sources": result.sources[:3]})
 
+            generation_started_at = time.perf_counter()
             async for chunk in generator.stream_answer(
                 request.message, result.context, history
             ):
+                if first_token_at is None:
+                    first_token_at = time.perf_counter()
+                token_chunks += 1
                 chunks.append(chunk)
                 yield _sse({"type": "token", "content": chunk})
 
@@ -106,13 +124,49 @@ async def chat_stream(request: ChatRequest, api_key: str = Depends(verify_api_ke
                 )
                 chat_messages_total.labels(role="user").inc()
                 chat_messages_total.labels(role="assistant").inc()
+            outcome = "completed"
 
         except ServiceUnavailableError as e:
+            outcome = "unavailable"
             logger.error(f"Stream unavailable: {e.detail}")
             yield _sse({"type": "error", "error": FALLBACK_ANSWER})
+        except (asyncio.CancelledError, GeneratorExit):
+            outcome = "client_disconnected"
+            raise
         except Exception as e:
+            outcome = "error"
             logger.error(f"Stream error: {e}")
             yield _sse({"type": "error", "error": "Unexpected error. Please retry."})
+        finally:
+            finished_at = time.perf_counter()
+            logger.info(
+                "Chat stream finished",
+                extra={
+                    "stream_outcome": outcome,
+                    "duration_seconds": round(finished_at - started_at, 3),
+                    "history_duration_seconds": (
+                        round(history_duration, 3)
+                        if history_duration is not None
+                        else None
+                    ),
+                    "retrieval_duration_seconds": (
+                        round(retrieval_duration, 3)
+                        if retrieval_duration is not None
+                        else None
+                    ),
+                    "generation_duration_seconds": (
+                        round(finished_at - generation_started_at, 3)
+                        if generation_started_at is not None
+                        else None
+                    ),
+                    "time_to_first_token_seconds": (
+                        round(first_token_at - started_at, 3)
+                        if first_token_at is not None
+                        else None
+                    ),
+                    "token_chunks": token_chunks,
+                },
+            )
 
     return StreamingResponse(
         event_generator(),
@@ -134,10 +188,11 @@ async def health():
 @router.get("/health/ready", response_model=ReadinessResponse)
 async def readiness():
     """Deep readiness probe covering vector store, LLM and database."""
-    from ...rag.vector_store import vector_store
+    from ...rag.vector_store import get_vector_store
 
+    store = get_vector_store()
     components = {
-        "vector_store": vector_store.vector_store is not None,
+        "vector_store": store.vector_store is not None,
         "llm_client": generator.client is not None,
         "database": await db_manager.is_ready(),
     }

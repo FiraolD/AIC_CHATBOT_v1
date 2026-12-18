@@ -42,6 +42,8 @@ class _FakeVectorStore:
 
 _fake_module = types.ModuleType("app.rag.vector_store")
 _fake_module.vector_store = _FakeVectorStore()
+_fake_module.initialize_vector_store = lambda: _fake_module.vector_store
+_fake_module.get_vector_store = lambda: _fake_module.vector_store
 sys.modules["app.rag.vector_store"] = _fake_module
 
 from app.core.middleware.rate_limit import in_memory_window  # noqa: E402

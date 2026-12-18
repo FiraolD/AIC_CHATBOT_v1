@@ -32,6 +32,8 @@ const api = axios.create({
   },
 });
 
+let readinessRequest = null;
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -202,8 +204,15 @@ export const chatAPI = {
 
   /** Deep readiness probe used by the header status indicator. */
   readiness: async () => {
-    const response = await api.get('/health/ready');
-    return response.data; // {status, components, system}
+    if (!readinessRequest) {
+      readinessRequest = api
+        .get('/health/ready')
+        .then((response) => response.data)
+        .finally(() => {
+          readinessRequest = null;
+        });
+    }
+    return readinessRequest; // {status, components, system}
   },
 
   /** Product catalog for suggestions. */

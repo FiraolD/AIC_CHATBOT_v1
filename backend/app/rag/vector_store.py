@@ -1,42 +1,42 @@
-from langchain_community.vectorstores import FAISS
-from langchain_community.embeddings import HuggingFaceEmbeddings
-try:
-    # Try new import first
-    from langchain_core.documents import Document
-except ImportError:
-    # Fall back to old import
-    from langchain.schema import Document
-
-import os
-from pathlib import Path
 import logging
+from pathlib import Path
+from typing import Optional
+
 from ..core.config import settings
 
 logger = logging.getLogger(__name__)
 
+
 class VectorStore:
     def __init__(self):
+        from langchain_community.vectorstores import FAISS
+        from langchain_core.documents import Document
+        from langchain_huggingface import HuggingFaceEmbeddings
+
+        self._faiss = FAISS
+        self._document_class = Document
+
         try:
             self.embeddings = HuggingFaceEmbeddings(
                 model_name=settings.embedding_model,
-                model_kwargs={'device': settings.embedding_device}
+                model_kwargs={"device": settings.embedding_device},
             )
         except Exception as e:
             logger.warning(f"Failed to load embeddings: {e}. Using CPU.")
             self.embeddings = HuggingFaceEmbeddings(
                 model_name=settings.embedding_model,
-                model_kwargs={'device': 'cpu'}
+                model_kwargs={"device": "cpu"},
             )
-            
+
         self.vector_store = None
         self.vector_store_path = settings.vector_store_path
-        
+
         # Create directory if it doesn't exist
         self.vector_store_path.mkdir(parents=True, exist_ok=True)
-        
+
         # Try to load existing index
         self._init_vector_store()
-    
+
     def _init_vector_store(self):
         """Initialize or load the FAISS vector store"""
         index_path = self.vector_store_path / "index.faiss"
@@ -44,7 +44,7 @@ class VectorStore:
         
         if index_path.exists() and config_path.exists():
             try:
-                self.vector_store = FAISS.load_local(
+                self.vector_store = self._faiss.load_local(
                     str(self.vector_store_path),
                     self.embeddings,
                     allow_dangerous_deserialization=True
@@ -55,11 +55,11 @@ class VectorStore:
                 self._create_new_vector_store()
         else:
             self._create_new_vector_store()
-    
+
     def _create_new_vector_store(self):
         """Create a new empty vector store"""
         try:
-            self.vector_store = FAISS.from_texts(
+            self.vector_store = self._faiss.from_texts(
                 ["Initialize vector store"],
                 self.embeddings,
                 metadatas=[{"type": "system", "source": "system"}]
@@ -68,13 +68,13 @@ class VectorStore:
         except Exception as e:
             logger.error(f"❌ Failed to create vector store: {e}")
             raise
-    
+
     def upsert_documents(self, documents):
         """Add documents to the vector store"""
         try:
             # Convert to LangChain documents
             langchain_docs = [
-                Document(
+                self._document_class(
                     page_content=doc["text"],
                     metadata=doc["metadata"]
                 ) for doc in documents
@@ -86,7 +86,9 @@ class VectorStore:
             
             # Add documents to the store
             if self.vector_store is None:
-                self.vector_store = FAISS.from_documents(langchain_docs, self.embeddings)
+                self.vector_store = self._faiss.from_documents(
+                    langchain_docs, self.embeddings
+                )
             else:
                 self.vector_store.add_documents(langchain_docs)
             
@@ -98,7 +100,7 @@ class VectorStore:
         except Exception as e:
             logger.error(f"❌ Error adding documents: {e}")
             raise
-    
+
     def search(self, query, limit=5):
         """Search for relevant documents"""
         try:
@@ -120,12 +122,12 @@ class VectorStore:
                     "score": 1.0 - score,  # Convert distance to similarity
                     "metadata": doc.metadata
                 })
-            
+
             return formatted_results
         except Exception as e:
             logger.error(f"❌ Search error: {e}")
             return []
-    
+
     def delete_collection(self):
         """Delete the collection (for reindexing)"""
         try:
@@ -139,7 +141,7 @@ class VectorStore:
             logger.info(f"✅ Deleted and recreated vector store at {self.vector_store_path}")
         except Exception as e:
             logger.error(f"❌ Collection deletion error: {e}")
-    
+
     def get_collection_info(self):
         """Get collection information"""
         try:
@@ -154,4 +156,18 @@ class VectorStore:
             logger.error(f"❌ Collection info error: {e}")
             return {"error": str(e)}
 
-vector_store = VectorStore()
+
+_vector_store: Optional[VectorStore] = None
+
+
+def initialize_vector_store() -> VectorStore:
+    """Load embeddings and FAISS once, when the application worker starts."""
+    global _vector_store
+    if _vector_store is None:
+        _vector_store = VectorStore()
+    return _vector_store
+
+
+def get_vector_store() -> VectorStore:
+    """Return the initialized store, initializing it for standalone scripts."""
+    return initialize_vector_store()
